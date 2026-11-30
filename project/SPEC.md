@@ -39,3 +39,21 @@ Keep all records with the same key in insertion order so the original
 timestamps and values remain available for reporting. The current sorted
 array keeps those records adjacent. The binary search tree can keep them
 in a list at each key while preserving the same public operations.
+
+## Status word
+
+The status word is a uint32_t. status.c packs and unpacks it using
+get_field and set_field from HW1 bits.c.
+
+| Bits | Field | Meaning |
+|---|---|---|
+| 0-2 | State | IDLE=0, ACCEPTING=1, DISPENSING=2, CHANGE=3, JAM=4 |
+| 3 | MOTOR | Dispense motor is running |
+| 4 | COIN_RETURN | Coins are being returned |
+| 5 | OUT_OF_SERVICE | Sales are refused |
+| 6 | Credit nonzero | The held credit is greater than zero |
+| 7-31 | Unused | Written as zero and ignored on unpack |
+
+For example, DISPENSING with the motor on and nonzero credit is 0x0000004A.
+Packing requires a valid machine state. Unpacking preserves state encodings
+5-7 so that a caller can detect an invalid state instead of treating it as IDLE.
