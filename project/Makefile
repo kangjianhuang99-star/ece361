@@ -12,16 +12,20 @@ vending: $(OBJECTS)
 main.o iom361_r4.o: iom361_r4.h
 sensor.o: sensor.h iom361_r4.h
 fsm.o: fsm.h
-store.o: store.h
+store.o: store.h sensor.h fsm.h
 aux.o: aux.h
 report.o: report.h
 
 .PHONY: test clean
-test: tests/test_sensor
+test: tests/test_sensor tests/test_store
 	./tests/test_sensor
+	./tests/test_store
 
 tests/test_sensor: tests/test_sensor.c sensor.c sensor.h iom361_r4.c iom361_r4.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_sensor.c sensor.c iom361_r4.c $(LDLIBS)
 
+tests/test_store: tests/test_store.c store.c store.h sensor.h fsm.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_store.c store.c $(LDLIBS)
+
 clean:
-	$(RM) vending $(OBJECTS) tests/test_sensor
+	$(RM) vending $(OBJECTS) tests/test_sensor tests/test_store
