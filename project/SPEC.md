@@ -40,6 +40,35 @@ timestamps and values remain available for reporting. The current sorted
 array keeps those records adjacent. The binary search tree can keep them
 in a list at each key while preserving the same public operations.
 
+## Event history stack
+
+aux.c adapts the dynamic array in HW7 istack.c to hold aux_event_t records.
+Each event contains a relative scenario tick and its kind, QUARTER,
+DOLLAR, SALE, or JAM. The representation is opaque outside aux.c.
+
+The initial allocated capacity is eight events. When full, double the
+capacity after checking size arithmetic for overflow. Reallocation uses
+a temporary pointer so allocation failure preserves the original data.
+Successful pushes append an event and pops remove the last event.
+
+Record every coin's rising edge, including rejected coins. A SALE event
+marks a confirmed successful drop. A JAM event marks entry into JAM,
+including overheating during dispensing. Same-tick events are pushed in
+quarter, dollar, sale, jam order.
+
+On entry into JAM, main prints up to five events from newest to oldest,
+including the new JAM event. The diagnostic lines use standard error
+and have the form history tick=30 event=JAM. The trace on standard output
+still contains exactly one line per tick. No events are removed by printing,
+and remaining in JAM does not print the same history again.
+
+Push is O(1) amortized and O(n) when reallocation copies the array.
+Pop, peek, indexed peek, count, and is_empty are O(1). Storage is O(n).
+A linked stack also has O(1) push, pop, and top peek, with one allocation
+per push and a link per event. Its indexed peek is O(depth), while the
+array can directly index the last five events. The array supports the
+required growth policy and frequent recent-history inspection.
+
 ## Status word
 
 The status word is a uint32_t. status.c packs and unpacks it using

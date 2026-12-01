@@ -10,7 +10,7 @@ vending: $(OBJECTS)
 %.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-main.o: iom361_r4.h sensor.h scenario.h fsm.h store.h status.h
+main.o: iom361_r4.h sensor.h scenario.h fsm.h store.h status.h aux.h
 iom361_r4.o: iom361_r4.h
 scenario.o: scenario.h
 sensor.o: sensor.h iom361_r4.h
@@ -22,7 +22,7 @@ status.o: status.h fsm.h sensor.h bits.h
 bits.o: bits.h
 
 .PHONY: test clean
-test: tests/test_sensor tests/test_store tests/test_status tests/test_fsm tests/test_scenario tests/vending_sanitized
+test: tests/test_sensor tests/test_store tests/test_status tests/test_fsm tests/test_scenario tests/test_aux tests/vending_sanitized
 	sh tests/run_tests.sh
 
 tests/test_sensor: tests/test_sensor.c sensor.c sensor.h iom361_r4.c iom361_r4.h
@@ -40,8 +40,11 @@ tests/test_fsm: tests/test_fsm.c fsm.c fsm.h sensor.h
 tests/test_scenario: tests/test_scenario.c scenario.c scenario.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_scenario.c scenario.c $(LDLIBS)
 
-tests/vending_sanitized: main.c sensor.c fsm.c store.c status.c bits.c scenario.c iom361_r4.c sensor.h fsm.h store.h status.h bits.h scenario.h iom361_r4.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -I. $(LDFLAGS) -o $@ main.c sensor.c fsm.c store.c status.c bits.c scenario.c iom361_r4.c $(LDLIBS)
+tests/test_aux: tests/test_aux.c aux.c aux.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_aux.c aux.c $(LDLIBS)
+
+tests/vending_sanitized: main.c sensor.c fsm.c store.c status.c bits.c scenario.c aux.c iom361_r4.c sensor.h fsm.h store.h status.h bits.h scenario.h aux.h iom361_r4.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -I. $(LDFLAGS) -o $@ main.c sensor.c fsm.c store.c status.c bits.c scenario.c aux.c iom361_r4.c $(LDLIBS)
 
 clean:
-	$(RM) vending $(OBJECTS) tests/test_sensor tests/test_store tests/test_status tests/test_fsm tests/test_scenario tests/vending_sanitized
+	$(RM) vending $(OBJECTS) tests/test_sensor tests/test_store tests/test_status tests/test_fsm tests/test_scenario tests/test_aux tests/vending_sanitized

@@ -18,14 +18,16 @@ check_result()
     fi
 }
 
-for name in normal thresholds temperature_lockout midnight; do
+for name in normal thresholds temperature_lockout midnight growth; do
     result=0
     if TZ=UTC+11 "$program" "scenarios/$name.txt" > "$work/trace" 2> "$work/error"; then
         diff -u "scenarios/$name.expected" "$work/trace" || result=1
     else
         result=1
     fi
-    if [ -s "$work/error" ]; then
+    if [ -f "scenarios/$name.history.expected" ]; then
+        diff -u "scenarios/$name.history.expected" "$work/error" || result=1
+    elif [ -s "$work/error" ]; then
         cat "$work/error"
         result=1
     fi

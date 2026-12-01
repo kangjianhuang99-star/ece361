@@ -6,6 +6,7 @@
 #include "fsm.h"
 #include "store.h"
 #include "status.h"
+#include "aux.h"
 #include "iom361_r4.h"
 
 static int write_outputs(uint32_t *base, state_t state, uint32_t leds)
@@ -27,7 +28,38 @@ static int write_outputs(uint32_t *base, state_t state, uint32_t leds)
     return rc;
 }
 
-static int replay(uint32_t *base, const scenario_t *scenario, store_t *store)
+static int record_events(aux_t *history, int tick, uint32_t pressed,
+                         event_t event, bool entered_jam)
+{
+    if ((pressed & 1u) != 0 && aux_push(history, (aux_event_t){tick, AUX_QUARTER}) != 0)
+        return 1;
+    if ((pressed & 2u) != 0 && aux_push(history, (aux_event_t){tick, AUX_DOLLAR}) != 0)
+        return 1;
+    if ((event == E_DROP_EXACT || event == E_DROP_CHANGE) &&
+        aux_push(history, (aux_event_t){tick, AUX_SALE}) != 0)
+        return 1;
+    if (entered_jam && aux_push(history, (aux_event_t){tick, AUX_JAM}) != 0)
+        return 1;
+    return 0;
+}
+
+static int print_history(const aux_t *history)
+{
+    if (fflush(stdout) == EOF)
+        return 1;
+    for (size_t depth = 0; depth < 5; depth++) {
+        aux_event_t event;
+        if (aux_peek_at(history, depth, &event) != 0)
+            break;
+        if (fprintf(stderr, "history tick=%d event=%s\n",
+                    event.tick, aux_event_name(event.kind)) < 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int replay(uint32_t *base, const scenario_t *scenario, store_t *store,
+                   aux_t *history)
 {
     int last_tick = scenario->lines[scenario->count - 1].tick;
     intmax_t start = (intmax_t)scenario->start;
@@ -55,7 +87,14 @@ static int replay(uint32_t *base, const scenario_t *scenario, store_t *store)
             return 1;
         }
 
-        fsm_tick(&machine, &reading, switches);
+        uint32_t pressed = switches & ~machine.previous_switches;
+        state_t before = machine.state;
+        event_t event = fsm_tick(&machine, &reading, switches);
+        bool entered_jam = before != JAM && machine.state == JAM;
+        if (record_events(history, tick, pressed, event, entered_jam) != 0) {
+            fprintf(stderr, "Cannot store event history\n");
+            return 1;
+        }
         uint32_t leds = fsm_leds(&machine);
         rc = write_outputs(base, machine.state, leds);
         if (rc != 0) {
@@ -85,6 +124,9 @@ static int replay(uint32_t *base, const scenario_t *scenario, store_t *store)
                    timestamp, fsm_state_name(machine.state),
                    reading.temp_c, reading.rh_pct, (unsigned)leds,
                    (unsigned)record.status) < 0)
+            return 1;
+
+        if (entered_jam && print_history(history) != 0)
             return 1;
 
         if (tick == last_tick)
@@ -134,7 +176,14 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Cannot create reading store\n");
         return 1;
     }
-    int result = replay(base, &scenario, store);
+    aux_t *history = aux_create();
+    if (history == NULL) {
+        fprintf(stderr, "Cannot create event history\n");
+        store_destroy(store);
+        return 1;
+    }
+    int result = replay(base, &scenario, store, history);
+    aux_destroy(history);
     store_destroy(store);
     if (fflush(stdout) == EOF)
         result = 1;
