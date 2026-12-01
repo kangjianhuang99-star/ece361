@@ -37,8 +37,8 @@ tests/test_status: tests/test_status.c status.c status.h fsm.h sensor.h bits.c b
 tests/test_fsm: tests/test_fsm.c fsm.c fsm.h sensor.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_fsm.c fsm.c $(LDLIBS)
 
-tests/test_scenario: tests/test_scenario.c scenario.c scenario.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_scenario.c scenario.c $(LDLIBS)
+tests/test_scenario: tests/test_scenario.c scenario.c scenario.h fsm.c fsm.h sensor.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_scenario.c scenario.c fsm.c $(LDLIBS)
 
 tests/test_aux: tests/test_aux.c aux.c aux.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fsanitize=address,undefined -I. $(LDFLAGS) -o $@ tests/test_aux.c aux.c $(LDLIBS)

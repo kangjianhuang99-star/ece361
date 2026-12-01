@@ -9,7 +9,7 @@ One drink costs 150 cents. A scenario tick represents one second.
 | IDLE | Wait for the first coin. This is the initial state. |
 | ACCEPTING | Hold credit below 150 cents while waiting for another coin. |
 | DISPENSING | Run the motor and wait for the drink to drop. |
-| CHANGE | Return credit above 150 cents for one tick. |
+| CHANGE | Return excess payment or refund the full credit for one tick. |
 | JAM | Take the machine out of service until a service reset. |
 
 ## Events
@@ -29,6 +29,16 @@ One drink costs 150 cents. A scenario tick represents one second.
 The temperature lockout stays active while the cabinet cools through the interval above 6.0 and up to 8.0 degrees C. Every tick still produces a reading.
 
 ## Reading storage
+
+The public record type in store.h is:
+
+```c
+typedef struct {
+    reading_t reading;
+    state_t state;
+    uint32_t status;
+} record_t;
+```
 
 Each record contains the timestamped sensor reading, the current machine
 state, and the 32-bit status word. The K4 key is the integer part of the
@@ -202,6 +212,61 @@ resulting state, including the temperature interlock and any rejected coin.
   then eligible coins. A reset on the same tick a new jam occurs is ignored.
 - No humidity cutoff is specified by the three operating rules. Record
   humidity on every tick and use it for the K4 storage key.
+
+## State machine drawing
+
+![State machine](docs/state_machine.png)
+
+The drawing shows transitions that change state. The complete table below
+also lists self-loops. E_READY in IDLE is defined in the table, although a
+fresh IDLE machine cannot receive 150 cents from the two coin switches in
+one tick. Temperature lockout is a separate flag that affects outputs and
+coin acceptance in all five states.
+
+The five states separate waiting, collecting payment, driving the motor,
+returning money, and waiting for service. This makes motor timing and
+refund timing explicit. Temperature lockout is orthogonal: it can coexist
+with any transaction state, so a separate flag avoids duplicating the five
+states. CHANGE handles both excess payment and a full refund; its held
+credit determines the amount. JAM covers both a missing drop and an
+overheated dispensing operation. Sensor readings and event history help
+distinguish those causes, but a larger controller could use separate fault
+codes if service diagnostics required them.
+
+## The 2038 question
+
+If time_t were a signed 32-bit count of Unix seconds, its last representable
+instant would be 2038-01-19 03:14:07 UTC. The next second would be outside
+that range. Unchecked signed arithmetic overflow is undefined in C; on a
+system that wraps the representation, the apparent date could jump back
+to December 1901. Incorrect or reversed timestamps would break dispense
+timeouts, change timing, trace dates, and state-duration reports.
+
+The parser checks that the scenario start fits time_t. Before replay,
+main checks addition in intmax_t and verifies that the final timestamp fits
+time_t by converting it back. An unrepresentable run is rejected rather
+than replayed. A platform with a sufficiently wide time_t can represent
+dates after the 2038 boundary.
+
+## Required scenarios
+
+| File in scenarios/ | Purpose | Expected output |
+|---|---|---|
+| normal.txt | Two sales, exact payment and excess payment | normal.expected |
+| growth.txt | More than eight history events, repeated jams and resets | growth.expected, growth.history.expected, growth.report.expected |
+| thresholds.txt | Exact 8.0 and 6.0 degree boundaries and hysteresis | thresholds.expected |
+| temperature_lockout.txt | Refuse sales while warm and resume after cooling | temperature_lockout.expected |
+| unexpected.txt | Rising and falling edges of all four switches in each state; held coins and a late drop | unexpected.expected, unexpected.history.expected |
+| report.txt | 37 readings, unused JAM state, and a run ending during dispensing | report.report.expected |
+| midnight.txt | Start at 23:59:40 UTC and cross midnight | midnight.expected |
+
+tests/test_scenario.c checks all 40 combinations of state, switch, and edge
+direction in unexpected.txt, using the state before processing each tick.
+tests/test_replay.sh compares the expected traces, JAM history, and reports.
+The unit tests also cover empty and single-record reports, duplicate keys,
+tree height, stack growth, status fields, sensor conversion, and FSM rules.
+make test runs the binaries with AddressSanitizer and UndefinedBehaviorSanitizer
+and ends with one combined passed/failed count.
 
 ## Transition actions
 
