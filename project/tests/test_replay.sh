@@ -65,5 +65,24 @@ fi
 grep -q 'Invalid scenario at line 2' "$work/error" || result=1
 check_result "$result" "invalid scenario exit and diagnostic"
 
+for name in report growth; do
+    result=0
+    if TZ=UTC+11 "$program" "scenarios/$name.txt" --report > "$work/trace" 2> "$work/error"; then
+        diff -u "scenarios/$name.report.expected" "$work/trace" || result=1
+    else
+        result=1
+    fi
+    if [ -s "$work/error" ]; then cat "$work/error"; result=1; fi
+    check_result "$result" "$name state time report"
+done
+
+result=0
+if "$program" scenarios/normal.txt --unknown > "$work/trace" 2> "$work/error"; then
+    result=1
+fi
+[ ! -s "$work/trace" ] || result=1
+grep -q 'Usage:' "$work/error" || result=1
+check_result "$result" "unknown option rejected"
+
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

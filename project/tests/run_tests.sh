@@ -20,7 +20,7 @@ run_test()
     fi
 }
 
-for program in tests/test_sensor tests/test_store tests/test_status tests/test_fsm tests/test_scenario tests/test_aux; do
+for program in tests/test_sensor tests/test_store tests/test_status tests/test_fsm tests/test_scenario tests/test_aux tests/test_report; do
     run_test "./$program"
 done
 run_test sh tests/test_replay.sh ./tests/vending_sanitized

@@ -1,12 +1,14 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <time.h>
+#include <string.h>
 #include "sensor.h"
 #include "scenario.h"
 #include "fsm.h"
 #include "store.h"
 #include "status.h"
 #include "aux.h"
+#include "report.h"
 #include "iom361_r4.h"
 
 static int write_outputs(uint32_t *base, state_t state, uint32_t leds)
@@ -59,7 +61,7 @@ static int print_history(const aux_t *history)
 }
 
 static int replay(uint32_t *base, const scenario_t *scenario, store_t *store,
-                   aux_t *history)
+                   aux_t *history, bool report_only)
 {
     int last_tick = scenario->lines[scenario->count - 1].tick;
     intmax_t start = (intmax_t)scenario->start;
@@ -112,22 +114,24 @@ static int replay(uint32_t *base, const scenario_t *scenario, store_t *store,
             return 1;
         }
 
-        struct tm *utc = gmtime(&reading.t);
-        char timestamp[32];
-        if (utc == NULL || strftime(timestamp, sizeof timestamp,
-                                    "%Y-%m-%d %H:%M:%S", utc) == 0) {
-            fprintf(stderr, "Time formatting failed\n");
-            return 1;
+        if (!report_only) {
+            struct tm *utc = gmtime(&reading.t);
+            char timestamp[32];
+            if (utc == NULL || strftime(timestamp, sizeof timestamp,
+                                        "%Y-%m-%d %H:%M:%S", utc) == 0) {
+                fprintf(stderr, "Time formatting failed\n");
+                return 1;
+            }
+
+            if (printf("%s state=%s temp=%.1f rh=%.1f leds=0x%x status=0x%08x\n",
+                       timestamp, fsm_state_name(machine.state),
+                       reading.temp_c, reading.rh_pct, (unsigned)leds,
+                       (unsigned)record.status) < 0)
+                return 1;
+
+            if (entered_jam && print_history(history) != 0)
+                return 1;
         }
-
-        if (printf("%s state=%s temp=%.1f rh=%.1f leds=0x%x status=0x%08x\n",
-                   timestamp, fsm_state_name(machine.state),
-                   reading.temp_c, reading.rh_pct, (unsigned)leds,
-                   (unsigned)record.status) < 0)
-            return 1;
-
-        if (entered_jam && print_history(history) != 0)
-            return 1;
 
         if (tick == last_tick)
             break;
@@ -137,8 +141,9 @@ static int replay(uint32_t *base, const scenario_t *scenario, store_t *store,
 
 int main(int argc, char *argv[])
 {
-    if (argc != 2) {
-        fprintf(stderr, "Usage: %s scenario.txt\n", argv[0]);
+    bool report_only = argc == 3 && strcmp(argv[2], "--report") == 0;
+    if (argc != 2 && !report_only) {
+        fprintf(stderr, "Usage: %s scenario.txt [--report]\n", argv[0]);
         return 1;
     }
 
@@ -182,7 +187,17 @@ int main(int argc, char *argv[])
         store_destroy(store);
         return 1;
     }
-    int result = replay(base, &scenario, store, history);
+    int result = replay(base, &scenario, store, history, report_only);
+    if (result == 0 && report_only) {
+        report_t report;
+        if (report_build(store, &report) != 0) {
+            fprintf(stderr, "Cannot build state time report\n");
+            result = 1;
+        } else if (report_print(stdout, &report) != 0) {
+            fprintf(stderr, "Cannot write state time report\n");
+            result = 1;
+        }
+    }
     aux_destroy(history);
     store_destroy(store);
     if (fflush(stdout) == EOF)

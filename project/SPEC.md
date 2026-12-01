@@ -134,6 +134,37 @@ The OUT_OF_SERVICE LED separately indicates temperature lockout.
 | CHANGE | Cyan | 0 | 255 | 255 |
 | JAM | Red | 255 | 0 | 0 |
 
+## State time report
+
+Run ./vending scenario.txt --report to replay the same inputs and print only
+the final report. This mode suppresses the per-tick trace and JAM history.
+Operational failures still produce diagnostics and a nonzero exit status.
+
+report.c accesses history only through store_count and store_walk in
+store.h. It copies records and sorts them by timestamp because the tree's
+humidity order is independent of time order.
+
+For consecutive chronological records at t[i] and t[i+1], add
+t[i+1] - t[i] seconds to the state at t[i]. Stop at the last reading's
+timestamp. The final reading contributes no additional second. Repeated
+readings of a final state therefore count all elapsed time up to the
+last reading, even if the run ends before that state completes.
+For example, readings from tick 0 through tick 36 give 36 total ticks.
+
+An empty history or a single reading has zero total elapsed time and
+zero percentages. Equal timestamps with the same state add zero time.
+Conflicting states at one timestamp are rejected as ambiguous.
+
+Print IDLE, ACCEPTING, DISPENSING, CHANGE, JAM in that order, including
+every zero-duration state, followed by TOTAL ticks. Each state line
+contains integer elapsed ticks and its percentage of the total, rounded
+individually to two decimal places. One tick equals one second.
+
+The report scenario has 37 readings and ends during DISPENSING.
+Its 36 elapsed ticks comprise 19 IDLE, 10 ACCEPTING, 6 DISPENSING,
+1 CHANGE, and 0 JAM ticks. The growth scenario also tests report-only
+output after jams.
+
 
 ## State machine behavior
 

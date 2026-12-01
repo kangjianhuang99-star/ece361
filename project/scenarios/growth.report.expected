@@ -1,0 +1,6 @@
+IDLE ticks=4 percent=9.09%
+ACCEPTING ticks=24 percent=54.55%
+DISPENSING ticks=12 percent=27.27%
+CHANGE ticks=2 percent=4.55%
+JAM ticks=2 percent=4.55%
+TOTAL ticks=44
