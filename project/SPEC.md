@@ -57,3 +57,114 @@ get_field and set_field from HW1 bits.c.
 For example, DISPENSING with the motor on and nonzero credit is 0x0000004A.
 Packing requires a valid machine state. Unpacking preserves state encodings
 5-7 so that a caller can detect an invalid state instead of treating it as IDLE.
+
+
+## State machine behavior
+
+fsm.c converts a reading and the switch word into one event per tick.
+Keeping this logic beside the table lets tests exercise the complete
+controller without the I/O model. The controller computes outputs from the
+resulting state, including the temperature interlock and any rejected coin.
+
+- A quarter and a dollar pressed in the same tick contribute 125 cents together.
+- Each coin and service reset counts only on a 0-to-1 edge. A held coin is
+  never counted again, including when the temperature lock clears.
+- DROP_SENSOR is a level. It is checked on ticks after entry to DISPENSING.
+  A level already on at entry can confirm a drop on the following tick.
+- The motor has five seconds from entry into DISPENSING. A detected drop
+  at exactly five seconds wins over timeout. A later drop cannot clear JAM.
+- A successful drop subtracts 150 cents. Exact payment goes to IDLE.
+  Excess credit remains in CHANGE for one tick and is then cleared.
+- Coins pressed during DISPENSING, CHANGE, JAM, or temperature lockout are
+  returned immediately. They never increase credit. COIN_RETURN is on
+  during that tick. A coin pressed on the tick CHANGE ends is also returned.
+- Above 8.0 degrees C, lock out sales. Stay locked until a reading at or
+  below 6.0 degrees C. Starting at 8.0 or in the band from above 6.0 to 8.0
+  without a prior hot reading leaves the temperature lock clear.
+- Warming during ACCEPTING sends the full credit to CHANGE for refund.
+  Warming during DISPENSING immediately stops the motor and enters JAM,
+  retaining the full credit until service reset.
+- A timeout also retains the full credit in JAM. A fresh service reset
+  sends that credit to CHANGE for a one-tick full refund.
+- A service reset never clears the temperature lock. A cooled machine
+  still needs a service reset to leave JAM.
+- OUT_OF_SERVICE is on in JAM or while temperature lockout is active.
+- Ignore DROP_SENSOR outside DISPENSING and service reset outside JAM.
+- Temperature intervention takes priority over drop confirmation and
+  coins. JAM reset is next, then drop/timeout, then change completion,
+  then eligible coins. A reset on the same tick a new jam occurs is ignored.
+- No humidity cutoff is specified by the three operating rules. Record
+  humidity on every tick and use it for the K4 storage key.
+
+## Transition actions
+
+| Action | Effect |
+|---|---|
+| A_NONE | Keep credit |
+| A_ADD_CREDIT | Add this tick's eligible coins |
+| A_START_MOTOR | Add eligible coins and start the dispensing timer |
+| A_COMPLETE_SALE | Subtract the price after an exact-payment drop |
+| A_RETURN_CHANGE | Subtract the price and enter CHANGE with the excess |
+| A_CLEAR_CREDIT | Finish returning credit and clear it |
+| A_JAM | Stop the motor and retain the credit for service |
+| A_REFUND | Enter CHANGE with the full credit |
+
+Events describe the complete input condition for a transition. E_CREDIT
+means coins were pressed with resulting credit below 150 cents. E_READY
+means the resulting credit reaches 150 cents. E_DROP_EXACT and
+E_DROP_CHANGE distinguish the remaining credit after a successful drop.
+E_WARM means temperature lockout requires intervention during a sale.
+E_NONE covers ticks with no applicable event.
+
+## Transition table
+
+Each cell in the C table contains both the next state and the action.
+Timers are set to the reading timestamp on each state change.
+
+| State | Event | Next state | Action |
+|---|---|---|---|
+| IDLE | E_NONE | IDLE | A_NONE |
+| IDLE | E_CREDIT | ACCEPTING | A_ADD_CREDIT |
+| IDLE | E_READY | DISPENSING | A_START_MOTOR |
+| IDLE | E_DROP_EXACT | IDLE | A_NONE |
+| IDLE | E_DROP_CHANGE | IDLE | A_NONE |
+| IDLE | E_TIMEOUT | IDLE | A_NONE |
+| IDLE | E_CHANGE_DONE | IDLE | A_NONE |
+| IDLE | E_RESET | IDLE | A_NONE |
+| IDLE | E_WARM | IDLE | A_NONE |
+| ACCEPTING | E_NONE | ACCEPTING | A_NONE |
+| ACCEPTING | E_CREDIT | ACCEPTING | A_ADD_CREDIT |
+| ACCEPTING | E_READY | DISPENSING | A_START_MOTOR |
+| ACCEPTING | E_DROP_EXACT | ACCEPTING | A_NONE |
+| ACCEPTING | E_DROP_CHANGE | ACCEPTING | A_NONE |
+| ACCEPTING | E_TIMEOUT | ACCEPTING | A_NONE |
+| ACCEPTING | E_CHANGE_DONE | ACCEPTING | A_NONE |
+| ACCEPTING | E_RESET | ACCEPTING | A_NONE |
+| ACCEPTING | E_WARM | CHANGE | A_REFUND |
+| DISPENSING | E_NONE | DISPENSING | A_NONE |
+| DISPENSING | E_CREDIT | DISPENSING | A_NONE |
+| DISPENSING | E_READY | DISPENSING | A_NONE |
+| DISPENSING | E_DROP_EXACT | IDLE | A_COMPLETE_SALE |
+| DISPENSING | E_DROP_CHANGE | CHANGE | A_RETURN_CHANGE |
+| DISPENSING | E_TIMEOUT | JAM | A_JAM |
+| DISPENSING | E_CHANGE_DONE | DISPENSING | A_NONE |
+| DISPENSING | E_RESET | DISPENSING | A_NONE |
+| DISPENSING | E_WARM | JAM | A_JAM |
+| CHANGE | E_NONE | CHANGE | A_NONE |
+| CHANGE | E_CREDIT | CHANGE | A_NONE |
+| CHANGE | E_READY | CHANGE | A_NONE |
+| CHANGE | E_DROP_EXACT | CHANGE | A_NONE |
+| CHANGE | E_DROP_CHANGE | CHANGE | A_NONE |
+| CHANGE | E_TIMEOUT | CHANGE | A_NONE |
+| CHANGE | E_CHANGE_DONE | IDLE | A_CLEAR_CREDIT |
+| CHANGE | E_RESET | CHANGE | A_NONE |
+| CHANGE | E_WARM | CHANGE | A_NONE |
+| JAM | E_NONE | JAM | A_NONE |
+| JAM | E_CREDIT | JAM | A_NONE |
+| JAM | E_READY | JAM | A_NONE |
+| JAM | E_DROP_EXACT | JAM | A_NONE |
+| JAM | E_DROP_CHANGE | JAM | A_NONE |
+| JAM | E_TIMEOUT | JAM | A_NONE |
+| JAM | E_CHANGE_DONE | JAM | A_NONE |
+| JAM | E_RESET | CHANGE | A_REFUND |
+| JAM | E_WARM | JAM | A_NONE |
