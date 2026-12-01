@@ -58,6 +58,35 @@ For example, DISPENSING with the motor on and nonzero credit is 0x0000004A.
 Packing requires a valid machine state. Unpacking preserves state encodings
 5-7 so that a caller can detect an invalid state instead of treating it as IDLE.
 
+## Scenario replay
+
+The scenario parser is reused from HW6. It accepts comments and blank
+lines, a start timestamp, and at most 1000 input rows with strictly
+increasing nonnegative ticks. The last row's tick is included in the run.
+Input values hold between rows. Before the first row applies, the model's
+initial inputs remain in force.
+
+Run ./vending scenarios/normal.txt for one trace line per tick.
+The main loop reads the sensor and switches through iom361, advances the
+controller, writes the LEDs and RGB LED, and copies a record into the store.
+The record and trace describe the state and outputs after processing the tick.
+Trace timestamps use gmtime and strftime in UTC. Invalid input or a failed
+register access ends the program with a nonzero exit status and a diagnostic
+on standard error.
+
+## RGB state colors
+
+The RGB LED is enabled on every tick and shows the controller state.
+The OUT_OF_SERVICE LED separately indicates temperature lockout.
+
+| State | Color | Red | Green | Blue |
+|---|---|---|---|---|
+| IDLE | Green | 0 | 255 | 0 |
+| ACCEPTING | Blue | 0 | 0 | 255 |
+| DISPENSING | Yellow | 255 | 255 | 0 |
+| CHANGE | Cyan | 0 | 255 | 255 |
+| JAM | Red | 255 | 0 | 0 |
+
 
 ## State machine behavior
 
