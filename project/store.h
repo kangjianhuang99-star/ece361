@@ -40,6 +40,10 @@ void store_walk(const store_t *store, store_visit_fn visit, void *context);
 /* Return the total record count, including records with duplicate keys. */
 size_t store_count(const store_t *store);
 
+/* Return the number of tree nodes on the longest root-to-leaf path.
+   An empty tree or NULL has height zero. Duplicate records share a node. */
+size_t store_height(const store_t *store);
+
 /* Release the store and all its records. Accepts NULL. */
 void store_destroy(store_t *store);
 

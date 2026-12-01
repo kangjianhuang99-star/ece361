@@ -36,9 +36,27 @@ relative humidity in percent. For example, 45.2% and 45.7% share key 45,
 and 46.0% starts key 46.
 
 Keep all records with the same key in insertion order so the original
-timestamps and values remain available for reporting. The current sorted
-array keeps those records adjacent. The binary search tree can keep them
-in a list at each key while preserving the same public operations.
+timestamps and values remain available for reporting. Each binary search
+tree node holds a linked list with a head and tail pointer for its key.
+Appending an equal-key record to that list preserves duplicates, including
+records with identical timestamps. A count alone would lose their values.
+
+The tree adapts insertion, lookup, height, and destruction from HW8 bst.c.
+Insertion uses record_compare to choose a child or the equal-key list.
+The original sorted-array public operations remain available, with
+store_height added. Height counts the nodes on the longest root-to-leaf
+path, as in HW8. Empty height is zero and leaf height is one. Duplicate
+records do not add tree levels. store_count counts all records.
+
+The in-order walk visits left subtree, the node's records in insertion
+order, and right subtree. Destruction frees both child subtrees and every
+record in the node before freeing the node itself.
+
+Insertion and key lookup take O(h), plus O(k) to return k matching records.
+Traversal and destruction take O(n), for n records. The tree is unbalanced,
+so ordered distinct keys can produce a chain. Valid humidity keys range
+from 0 to 100, limiting the tree to 101 distinct-key nodes and its height
+to at most 101. Extra readings increase record-list lengths.
 
 ## Event history stack
 

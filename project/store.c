@@ -1,12 +1,22 @@
 #include "store.h"
 
 #include <stdlib.h>
-#include <string.h>
+
+struct record_link {
+    record_t record;
+    struct record_link *next;
+};
+
+struct node {
+    struct record_link *first;
+    struct record_link *last;
+    struct node *leftChild;
+    struct node *rightChild;
+};
 
 struct store {
-    record_t *records;
+    struct node *root;
     size_t count;
-    size_t capacity;
 };
 
 static int humidity_key(const record_t *record)
@@ -38,67 +48,127 @@ bool store_insert(store_t *store, const record_t *record)
     if (!(humidity >= 0.0f && humidity <= 100.0f))
         return false;
 
-    if (store->count == store->capacity) {
-        size_t limit = SIZE_MAX / sizeof *store->records;
-        if (store->capacity > limit / 2)
-            return false;
-        size_t capacity = store->capacity ? 2 * store->capacity : 8;
-        record_t *records = realloc(store->records, capacity * sizeof *records);
-        if (records == NULL)
-            return false;
-        store->records = records;
-        store->capacity = capacity;
+    struct node *current = store->root;
+    struct node *parent = NULL;
+    int comparison = 0;
+    while (current != NULL) {
+        comparison = record_compare(record, &current->first->record);
+        if (comparison == 0)
+            break;
+        parent = current;
+        if (comparison < 0)
+            current = current->leftChild;
+        else
+            current = current->rightChild;
     }
 
-    size_t pos = store->count;
-    while (pos > 0 && record_compare(&store->records[pos - 1], record) > 0)
-        pos--;
+    struct record_link *entry = malloc(sizeof *entry);
+    if (entry == NULL)
+        return false;
+    *entry = (struct record_link){*record, NULL};
 
-    if (pos < store->count) {
-        memmove(&store->records[pos + 1], &store->records[pos],
-                (store->count - pos) * sizeof *store->records);
+    if (current != NULL) {
+        current->last->next = entry;
+        current->last = entry;
+    } else {
+        struct node *node = malloc(sizeof *node);
+        if (node == NULL) {
+            free(entry);
+            return false;
+        }
+        *node = (struct node){entry, entry, NULL, NULL};
+        if (parent == NULL)
+            store->root = node;
+        else if (comparison < 0)
+            parent->leftChild = node;
+        else
+            parent->rightChild = node;
     }
-    store->records[pos] = *record;
     store->count++;
     return true;
 }
 
 size_t store_find(const store_t *store, int key, store_visit_fn visit, void *context)
 {
-    size_t first = 0;
-    size_t end = store->count;
-    while (first < end) {
-        size_t mid = first + (end - first) / 2;
-        if (humidity_key(&store->records[mid]) < key)
-            first = mid + 1;
+    if (store == NULL)
+        return 0;
+    const struct node *current = store->root;
+    while (current != NULL) {
+        int node_key = humidity_key(&current->first->record);
+        if (key == node_key) {
+            size_t count = 0;
+            for (const struct record_link *entry = current->first;
+                 entry != NULL; entry = entry->next) {
+                if (visit != NULL)
+                    visit(&entry->record, context);
+                count++;
+            }
+            return count;
+        }
+        if (key < node_key)
+            current = current->leftChild;
         else
-            end = mid;
+            current = current->rightChild;
     }
+    return 0;
+}
 
-    size_t i = first;
-    while (i < store->count && humidity_key(&store->records[i]) == key) {
-        if (visit != NULL)
-            visit(&store->records[i], context);
-        i++;
-    }
-    return i - first;
+static void walk_nodes(const struct node *node, store_visit_fn visit, void *context)
+{
+    if (node == NULL)
+        return;
+    walk_nodes(node->leftChild, visit, context);
+    for (const struct record_link *entry = node->first; entry != NULL; entry = entry->next)
+        visit(&entry->record, context);
+    walk_nodes(node->rightChild, visit, context);
 }
 
 void store_walk(const store_t *store, store_visit_fn visit, void *context)
 {
-    for (size_t i = 0; i < store->count; i++)
-        visit(&store->records[i], context);
+    if (store != NULL && visit != NULL)
+        walk_nodes(store->root, visit, context);
 }
 
 size_t store_count(const store_t *store)
 {
-    return store->count;
+    return store == NULL ? 0 : store->count;
+}
+
+static size_t node_height(const struct node *current)
+{
+    if (current == NULL)
+        return 0;
+    size_t left = node_height(current->leftChild);
+    size_t right = node_height(current->rightChild);
+    if (left > right)
+        return 1 + left;
+    return 1 + right;
+}
+
+size_t store_height(const store_t *store)
+{
+    return store == NULL ? 0 : node_height(store->root);
+}
+
+static void destroy_nodes(struct node *current)
+{
+    if (current == NULL)
+        return;
+    destroy_nodes(current->leftChild);
+    destroy_nodes(current->rightChild);
+    struct record_link *entry = current->first;
+    while (entry != NULL) {
+        struct record_link *next = entry->next;
+        free(entry);
+        entry = next;
+    }
+    free(current);
 }
 
 void store_destroy(store_t *store)
 {
     if (store != NULL) {
-        free(store->records);
+        destroy_nodes(store->root);
         free(store);
     }
 }
